@@ -1,0 +1,35 @@
+services:
+  hotfolder-smb:
+    build: .
+    image: securikett/hotfolder-smb:1.0
+    container_name: hotfolder-smb
+    restart: unless-stopped
+    ports:
+      - "${SMB_BIND_ADDR:-0.0.0.0}:${SMB_HOST_PORT:-445}:445"
+    environment:
+      SMB_USER: ${SMB_USER}
+      SMB_PASSWORD: ${SMB_PASSWORD}
+      SMB_UID: ${SMB_UID:-1000}
+      SMB_GID: ${SMB_GID:-1000}
+      SHARE_NAME: ${SHARE_NAME:-hotfolder}
+      SMB_WORKGROUP: ${SMB_WORKGROUP:-WORKGROUP}
+      SMB_ENCRYPT: ${SMB_ENCRYPT:-desired}
+      SMB_READONLY: ${SMB_READONLY:-no}
+      SMB_LOG_LEVEL: ${SMB_LOG_LEVEL:-1}
+      SMB_ENABLE_BROWSING: ${SMB_ENABLE_BROWSING:-no}
+    volumes:
+      - ${HOTFOLDER_PATH:-./upload}:/upload
+
+  # Placeholder for the processing application. Swap APP_IMAGE and drop the
+  # `command` override once the real image exists. Append `:ro` to the volume
+  # if the app only needs to read.
+  hotfolder-app:
+    image: ${APP_IMAGE:-alpine:3.22}
+    container_name: hotfolder-app
+    restart: unless-stopped
+    depends_on:
+      - hotfolder-smb
+    user: "${SMB_UID:-1000}:${SMB_GID:-1000}"
+    volumes:
+      - ${HOTFOLDER_PATH:-./upload}:/upload
+    command: ["sh", "-c", "while :; do ls -la /upload; sleep 30; done"]

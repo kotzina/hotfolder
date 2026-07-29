@@ -1,0 +1,24 @@
+# Secrets — contains SMB_PASSWORD in cleartext
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials
+
+# Runtime data — the share content never belongs in the repo
+upload/
+data/
+*.log
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~
+
+# OS artifacts (also vetoed inside the share itself)
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
