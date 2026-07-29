@@ -1,37 +1,61 @@
-# `version` is obsolete for Compose v2 (harmless warning) but required by the
-# legacy Python docker-compose 1.x, which otherwise parses this as the ancient
-# version-1 file format and reports `option ... in service "services"`.
-# Kept at plain "3" so even old 1.x releases accept it; nothing here needs a
-# higher schema revision.
+# Kept at plain "3" so even old docker-compose 1.x releases accept it; the v2
+# plugin ignores the key with a warning. Every variable comes from .env — no
+# ${VAR:-default} fallbacks, because 1.x rejects that syntax.
 version: "3"
 
-# Every variable below is defined in .env — no `${VAR:-default}` fallbacks,
-# because older docker-compose 1.x rejects that syntax ("Invalid interpolation
-# format"). Copy .env.example to .env and keep all keys.
 services:
   hotfolder-smb:
-    build:
-      context: .
-      args:
-        BASE_IMAGE: ${BASE_IMAGE}
-    image: securikett/hotfolder-smb:1.0
+    image: ${SAMBA_IMAGE}
     container_name: hotfolder-smb
     restart: unless-stopped
     ports:
       - "${SMB_BIND_ADDR}:${SMB_HOST_PORT}:445"
     environment:
-      SMB_USER: ${SMB_USER}
-      SMB_PASSWORD: ${SMB_PASSWORD}
-      SMB_UID: ${SMB_UID}
-      SMB_GID: ${SMB_GID}
-      SHARE_NAME: ${SHARE_NAME}
-      SMB_WORKGROUP: ${SMB_WORKGROUP}
-      SMB_ENCRYPT: ${SMB_ENCRYPT}
-      SMB_READONLY: ${SMB_READONLY}
-      SMB_LOG_LEVEL: ${SMB_LOG_LEVEL}
-      SMB_ENABLE_BROWSING: ${SMB_ENABLE_BROWSING}
+      # Account. The username is encoded in the variable NAME, which compose
+      # cannot interpolate — to rename the user, edit ACCOUNT_/UID_ and the
+      # `valid users`/`force user` entries below together.
+      #
+      # No GROUP_ entry on purpose: busybox adduser refuses `-u 1000` once a
+      # group already holds gid 1000 ("uid '1000' in use"). Left alone it creates
+      # the primary group itself, with gid == uid.
+      ACCOUNT_hotfolder: ${SMB_PASSWORD}
+      UID_hotfolder: ${SMB_UID}
+
+      # SMB3 only. `_SPACE_` becomes a blank in the resulting smb.conf key.
+      SAMBA_GLOBAL_CONFIG_server_SPACE_min_SPACE_protocol: SMB3
+      SAMBA_GLOBAL_CONFIG_server_SPACE_max_SPACE_protocol: SMB3
+      SAMBA_GLOBAL_CONFIG_client_SPACE_min_SPACE_protocol: SMB3
+      SAMBA_GLOBAL_CONFIG_smb_SPACE_encrypt: ${SMB_ENCRYPT}
+      SAMBA_GLOBAL_CONFIG_smb_SPACE_ports: "445"
+      SAMBA_GLOBAL_CONFIG_load_SPACE_printers: "no"
+      SAMBA_GLOBAL_CONFIG_disable_SPACE_spoolss: "yes"
+
+      SAMBA_CONF_WORKGROUP: ${SMB_WORKGROUP}
+      SAMBA_CONF_SERVER_STRING: Securikett Hotfolder
+      SAMBA_CONF_MAP_TO_GUEST: never
+      SAMBA_CONF_LOG_LEVEL: ${SMB_LOG_LEVEL}
+
+      # The share. Semicolons separate smb.conf lines.
+      SAMBA_VOLUME_CONFIG_hotfolder: "[${SHARE_NAME}]; path=/shares/hotfolder; valid users = hotfolder; force user = hotfolder; force group = hotfolder; guest ok = no; read only = ${SMB_READONLY}; browseable = yes; create mask = 0664; directory mask = 0775; veto files = /.DS_Store/._*/Thumbs.db/desktop.ini/; delete veto files = yes"
+
+      # Strip everything this deployment does not need: NetBIOS, mDNS
+      # announcements, WS-Discovery, and the macOS/TimeMachine vfs defaults.
+      NETBIOS_DISABLE: "1"
+      AVAHI_DISABLE: "1"
+      WSDD2_DISABLE: "1"
+      DISABLE_FRUIT_DEFAULTS: "1"
+      # Abort startup instead of serving a half-configured share.
+      FAIL_FAST: "1"
     volumes:
-      - ${HOTFOLDER_PATH}:/upload
+      - ${HOTFOLDER_PATH}:/shares/hotfolder
+    # No start_period here: that key needs compose file format 3.4, and this file
+    # stays at "3" for the legacy docker-compose 1.x. The retry count covers the
+    # startup window instead.
+    healthcheck:
+      test: ["CMD", "smbcontrol", "smbd", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
 
   # Placeholder for the processing application. Swap APP_IMAGE and drop the
   # `command` override once the real image exists. Append `:ro` to the volume
@@ -42,7 +66,7 @@ services:
     restart: unless-stopped
     depends_on:
       - hotfolder-smb
-    user: "${SMB_UID}:${SMB_GID}"
+    user: "${SMB_UID}:${SMB_UID}"
     volumes:
       - ${HOTFOLDER_PATH}:/upload
     command: ["sh", "-c", "while :; do ls -la /upload; sleep 30; done"]
