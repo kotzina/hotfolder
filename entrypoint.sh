@@ -44,15 +44,37 @@ mkdir -p "$SHARE_PATH"
 chown "$SMB_UID:$SMB_GID" "$SHARE_PATH"
 chmod 2775 "$SHARE_PATH"
 
+# --- version differences ------------------------------------------------------
+# Samba 4.16 moved the RPC services out of smbd into separate rpcd_* helpers,
+# started by samba-dcerpcd. The presence of that binary tells the two eras apart:
+#   - new: share enumeration needs the extra daemon, gated by SMB_ENABLE_BROWSING
+#   - old: RPC runs inside smbd, browsing works out of the box
+# The stdout logging flag was renamed in the same era.
+
+DCERPCD=/usr/libexec/samba/samba-dcerpcd
+if [ -x "$DCERPCD" ]; then
+    SPLIT_RPC=yes
+else
+    SPLIT_RPC=no
+fi
+
+if smbd --help 2>&1 | grep -q -- '--debug-stdout'; then
+    LOG_FLAG=--debug-stdout
+else
+    LOG_FLAG=--log-stdout
+fi
+
 # --- configuration -----------------------------------------------------------
 # Share enumeration (browsing \\<host> to see the share list) runs over the srvsvc
-# RPC pipe, which needs the separate samba-dcerpcd daemon. Connecting directly to
-# \\<host>\<share> does not. Browsing is therefore opt-in via SMB_ENABLE_BROWSING.
+# RPC pipe. Connecting directly to \\<host>\<share> does not.
 
-if [ "$SMB_ENABLE_BROWSING" = "yes" ]; then
-    RPC_ON_DEMAND="no"
-else
-    RPC_ON_DEMAND="yes"
+RPC_SETTING=""
+if [ "$SPLIT_RPC" = "yes" ]; then
+    if [ "$SMB_ENABLE_BROWSING" = "yes" ]; then
+        RPC_SETTING="   rpc start on demand helpers = no"
+    else
+        RPC_SETTING="   rpc start on demand helpers = yes"
+    fi
 fi
 
 cat > /etc/samba/smb.conf <<EOF
@@ -75,7 +97,7 @@ cat > /etc/samba/smb.conf <<EOF
    log level = ${SMB_LOG_LEVEL}
    panic action = /bin/true
 
-   rpc start on demand helpers = ${RPC_ON_DEMAND}
+${RPC_SETTING}
 
    # Without an explicit range the rpcd_* helper daemons abort on startup.
    idmap config * : backend = tdb
@@ -98,14 +120,14 @@ testparm -s >/dev/null
 
 # --- optional RPC daemon -----------------------------------------------------
 
-if [ "$SMB_ENABLE_BROWSING" = "yes" ]; then
+if [ "$SPLIT_RPC" = "yes" ] && [ "$SMB_ENABLE_BROWSING" = "yes" ]; then
     # rpcd_classic needs a machine SID; a fresh container has none.
     net getlocalsid >/dev/null 2>&1 || true
     net setdomainsid "$(net getlocalsid | sed 's/.*: //')" >/dev/null 2>&1 || true
-    /usr/libexec/samba/samba-dcerpcd --libexec-rpcds
+    "$DCERPCD" --libexec-rpcds
     echo "hotfolder: samba-dcerpcd started (share browsing enabled)"
 fi
 
 echo "hotfolder: sharing ${SHARE_PATH} as //<host>/${SHARE_NAME} (SMB3 only, user ${SMB_LOGIN}, ${SMB_UID}:${SMB_GID})"
 
-exec smbd --foreground --no-process-group --debug-stdout "$@"
+exec smbd --foreground --no-process-group "$LOG_FLAG" "$@"

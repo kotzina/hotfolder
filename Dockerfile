@@ -1,9 +1,20 @@
-FROM debian:trixie-slim
+# Debian 13 ships glibc 2.41, which issues the clone3 syscall. Docker releases
+# older than 20.10 block clone3 in their default seccomp profile and return
+# EPERM instead of ENOSYS, so glibc cannot fall back and every forked process
+# dies — apt then fails with "Problem executing scripts APT::Update::Post-Invoke".
+# On such hosts build with an older base whose glibc predates clone3:
+#   docker build --build-arg BASE_IMAGE=debian:bullseye-slim .
+ARG BASE_IMAGE=debian:trixie-slim
+FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.title="Securikett Hotfolder" \
       org.opencontainers.image.description="SMB3-only Samba share serving /upload"
 
-RUN apt-get update \
+# docker-clean registers an apt Post-Invoke hook that wipes the package cache.
+# It is pointless here (the cache is dropped below anyway) and its failures
+# abort the whole apt run on hosts with a restrictive storage driver.
+RUN rm -f /etc/apt/apt.conf.d/docker-clean \
+    && apt-get update \
     && apt-get install --no-install-recommends -y samba smbclient \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /upload

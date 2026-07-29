@@ -40,6 +40,21 @@ Alle Schlüssel aus `.env.example` müssen in `.env` stehen bleiben. `docker-com
 enthält bewusst keine `${VAR:-default}`-Fallbacks — die alte v1 lehnt diese Syntax mit
 `Invalid interpolation format` ab.
 
+### Ältere Docker-Hosts
+
+Debian 13 bringt glibc 2.41, die den `clone3`-Syscall benutzt. Docker vor 20.10 blockt den
+im Standard-seccomp-Profil und liefert `EPERM` statt `ENOSYS`, worauf glibc nicht
+zurückfallen kann — jeder Kindprozess stirbt und der Build bricht mit
+`Problem executing scripts APT::Update::Post-Invoke` ab. Dann in `.env`:
+
+```
+BASE_IMAGE=debian:bullseye-slim
+```
+
+Bullseye liefert Samba 4.13. Der Entrypoint erkennt die ältere Version und passt sich an;
+funktional identisch, und Share-Browsing funktioniert dort sogar ohne
+`SMB_ENABLE_BROWSING`, weil die RPC-Dienste noch in `smbd` stecken.
+
 ### Compose v1
 
 Auf älteren Hosts (RHEL/CentOS 7 und Vergleichbares) liegt oft nur die Python-Variante.
@@ -116,6 +131,7 @@ Alles über `.env`, kommentiert in `.env.example`.
 
 | Variable | Default | Bedeutung |
 |---|---|---|
+| `BASE_IMAGE` | `debian:trixie-slim` | Basis-Image; `debian:bullseye-slim` für alte Docker-Hosts |
 | `SMB_USER` | — | SMB-Benutzername (Pflicht) |
 | `SMB_PASSWORD` | — | SMB-Passwort (Pflicht) |
 | `SHARE_NAME` | `hotfolder` | Freigabename |
@@ -169,6 +185,7 @@ erst auf allen Interfaces.
 
 | Symptom | Ursache und Abhilfe |
 |---|---|
+| Build bricht ab mit `Problem executing scripts APT::Update::Post-Invoke` | Docker zu alt für Debian 13, siehe *Ältere Docker-Hosts*. `BASE_IMAGE=debian:bullseye-slim` setzen. |
 | `Invalid interpolation format ... in service "services"` | Compose v1 ohne `version`-Key im File. Der Key steht drin — Repo aktualisieren (`git pull`). |
 | `address already in use` auf 445 | `ss -lntp \| grep :445`. Meist Host-Samba: `systemctl disable --now smbd`. Unter WSL2 hält Windows den Port — `SMB_HOST_PORT` umstellen und per `netsh interface portproxy` weiterleiten. |
 | `\\<host>` zeigt keine Freigaben | Erwartet bei `SMB_ENABLE_BROWSING=no`, siehe *Browsing*. Direkter Pfad funktioniert trotzdem. |
