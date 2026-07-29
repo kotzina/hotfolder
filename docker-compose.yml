@@ -1,3 +1,13 @@
+# `version` is obsolete for Compose v2 (harmless warning) but required by the
+# legacy Python docker-compose 1.x, which otherwise parses this as the ancient
+# version-1 file format and reports `option ... in service "services"`.
+# Kept at plain "3" so even old 1.x releases accept it; nothing here needs a
+# higher schema revision.
+version: "3"
+
+# Every variable below is defined in .env — no `${VAR:-default}` fallbacks,
+# because older docker-compose 1.x rejects that syntax ("Invalid interpolation
+# format"). Copy .env.example to .env and keep all keys.
 services:
   hotfolder-smb:
     build: .
@@ -5,31 +15,31 @@ services:
     container_name: hotfolder-smb
     restart: unless-stopped
     ports:
-      - "${SMB_BIND_ADDR:-0.0.0.0}:${SMB_HOST_PORT:-445}:445"
+      - "${SMB_BIND_ADDR}:${SMB_HOST_PORT}:445"
     environment:
       SMB_USER: ${SMB_USER}
       SMB_PASSWORD: ${SMB_PASSWORD}
-      SMB_UID: ${SMB_UID:-1000}
-      SMB_GID: ${SMB_GID:-1000}
-      SHARE_NAME: ${SHARE_NAME:-hotfolder}
-      SMB_WORKGROUP: ${SMB_WORKGROUP:-WORKGROUP}
-      SMB_ENCRYPT: ${SMB_ENCRYPT:-desired}
-      SMB_READONLY: ${SMB_READONLY:-no}
-      SMB_LOG_LEVEL: ${SMB_LOG_LEVEL:-1}
-      SMB_ENABLE_BROWSING: ${SMB_ENABLE_BROWSING:-no}
+      SMB_UID: ${SMB_UID}
+      SMB_GID: ${SMB_GID}
+      SHARE_NAME: ${SHARE_NAME}
+      SMB_WORKGROUP: ${SMB_WORKGROUP}
+      SMB_ENCRYPT: ${SMB_ENCRYPT}
+      SMB_READONLY: ${SMB_READONLY}
+      SMB_LOG_LEVEL: ${SMB_LOG_LEVEL}
+      SMB_ENABLE_BROWSING: ${SMB_ENABLE_BROWSING}
     volumes:
-      - ${HOTFOLDER_PATH:-./upload}:/upload
+      - ${HOTFOLDER_PATH}:/upload
 
   # Placeholder for the processing application. Swap APP_IMAGE and drop the
   # `command` override once the real image exists. Append `:ro` to the volume
   # if the app only needs to read.
   hotfolder-app:
-    image: ${APP_IMAGE:-alpine:3.22}
+    image: ${APP_IMAGE}
     container_name: hotfolder-app
     restart: unless-stopped
     depends_on:
       - hotfolder-smb
-    user: "${SMB_UID:-1000}:${SMB_GID:-1000}"
+    user: "${SMB_UID}:${SMB_GID}"
     volumes:
-      - ${HOTFOLDER_PATH:-./upload}:/upload
+      - ${HOTFOLDER_PATH}:/upload
     command: ["sh", "-c", "while :; do ls -la /upload; sleep 30; done"]

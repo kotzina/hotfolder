@@ -16,13 +16,13 @@ ist aus (`map to guest = never`), NetBIOS entfällt — nur TCP 445.
 
 ## Voraussetzungen
 
-Linux-Host mit Docker Engine, Compose v2 und systemd. Port 445 frei.
+Linux-Host mit Docker Engine und systemd, Port 445 frei. Compose v2
+(`docker compose`) oder die alte v1 (`docker-compose`) — beide funktionieren.
 
 ## Installation
 
 ```bash
-sudo mkdir -p /opt/hotfolder
-sudo cp Dockerfile entrypoint.sh docker-compose.yml .env.example /opt/hotfolder/
+sudo git clone git@github.com:kotzina/hotfolder.git /opt/hotfolder
 cd /opt/hotfolder
 
 sudo cp .env.example .env
@@ -35,6 +35,18 @@ sudo docker compose ps         # hotfolder-smb muss "healthy" werden
 
 `HOTFOLDER_PATH` (Default `./upload`) wird beim ersten Start angelegt und auf
 `SMB_UID:SMB_GID` gesetzt.
+
+Alle Schlüssel aus `.env.example` müssen in `.env` stehen bleiben. `docker-compose.yml`
+enthält bewusst keine `${VAR:-default}`-Fallbacks — die alte v1 lehnt diese Syntax mit
+`Invalid interpolation format` ab.
+
+### Compose v1
+
+Auf älteren Hosts (RHEL/CentOS 7 und Vergleichbares) liegt oft nur die Python-Variante.
+Dann durchgehend `docker-compose` mit Bindestrich verwenden und in
+`/etc/systemd/system/hotfolder.service` beide `ExecStart`/`ExecStop`-Zeilen von
+`/usr/bin/docker compose` auf `/usr/bin/docker-compose` umstellen. Der `version: "3"`-Key
+in `docker-compose.yml` ist genau dafür da; v2 ignoriert ihn mit einer Warnung.
 
 ## Autostart
 
@@ -157,6 +169,7 @@ erst auf allen Interfaces.
 
 | Symptom | Ursache und Abhilfe |
 |---|---|
+| `Invalid interpolation format ... in service "services"` | Compose v1 ohne `version`-Key im File. Der Key steht drin — Repo aktualisieren (`git pull`). |
 | `address already in use` auf 445 | `ss -lntp \| grep :445`. Meist Host-Samba: `systemctl disable --now smbd`. Unter WSL2 hält Windows den Port — `SMB_HOST_PORT` umstellen und per `netsh interface portproxy` weiterleiten. |
 | `\\<host>` zeigt keine Freigaben | Erwartet bei `SMB_ENABLE_BROWSING=no`, siehe *Browsing*. Direkter Pfad funktioniert trotzdem. |
 | `NT_STATUS_LOGON_FAILURE` | Benutzer oder Passwort falsch. `docker compose config \| grep SMB_USER` prüft, ob `.env` geladen wurde. |
